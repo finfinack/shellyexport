@@ -1,6 +1,6 @@
 # shellyexport
 
-Tool to read power consumption or production measured by Shelly devices from the Shelly cloud and exporting it as either a CSV or to a Google Sheet.
+Tool to read power consumption or production measured by Shelly devices from the Shelly cloud or Home Assistant and exporting it as either a CSV or to a Google Sheet.
 
 ## Config
 
@@ -46,6 +46,40 @@ Tool to read power consumption or production measured by Shelly devices from the
 
 * Device `id`: The ID of the device to export. This can be seen in the [control app or Web UI](https://control.shelly.cloud/) when clicking on the device you would like to export in the settings under "Device information" (called "Device ID" as a 12 digit hex number, e.g. "aabbccddeeff").
 
+Note: `auth_key` and `server` are only required if at least one enabled device is read from the Shelly cloud.
+
+**Home Assistant**
+
+Devices with a `home_assistant` section are read from the [long-term statistics](https://data.home-assistant.io/docs/statistics/) of Home Assistant (2023.3 or newer) instead of the Shelly cloud:
+
+```json
+{
+  "home_assistant": {
+    "url": "https://homeassistant.example.com:8123",
+    "token": "<long-lived access token>"
+  },
+  "devices": [
+    {
+      "id": "<shelly device ID>",
+      "name": "Home",
+      "type": "em-3p",
+      "home_assistant": {
+        "consumption": ["sensor.home_phase_a_energy", "sensor.home_phase_b_energy", "sensor.home_phase_c_energy"],
+        "returned": ["sensor.home_phase_a_energy_returned", "sensor.home_phase_b_energy_returned", "sensor.home_phase_c_energy_returned"]
+      }
+    }
+  ]
+}
+```
+
+* `token`: A long-lived access token, created in your Home Assistant profile under "Security". The token does not need to belong to an administrator, so prefer a separate user without administrator rights. Such a user can usually still control devices: keep the token secret and prefer an `https` URL.
+
+* `consumption` and `returned`: The energy entities (not power), one for `em-1` devices or three for `em-3p` devices in the order phase A, B, C. `returned` is optional and exported as 0 if not set. Values are exported in Wh, independent of the unit shown in Home Assistant. The total of `em-3p` devices is the sum of the phases.
+
+  For single-phase devices which measure both directions (e.g. PM Mini Gen3), the "Energy" entity counts consumed and returned energy together. Use "Energy consumed" and "Energy returned" instead, which may have to be enabled in Home Assistant first.
+
+* Days before the first one with data in Home Assistant are not exported. That first day may be partial, so when switching an existing sheet over, use a `timeframe` which starts after it.
+
 **Google Spreadsheet**
 
 * `service_account_key`: In order to write to a Google Sheet, you need to create a service account and a [service account key](https://cloud.google.com/iam/docs/keys-create-delete#creating) in a Google Cloud project with the Google Sheets API enabled. Export the service account key as a JSON and encode it as a base64 string (`base64 -i /path/of/key.json`).
@@ -65,4 +99,13 @@ Note: Google Sheet configs can be made globally or locally for each device. At l
 
   ```bash
   kubectl create configmap shelly-config --from-file=prod=./config.json
+  ```
+
+- The config contains credentials. To store it as a secret instead, create it with `kubectl create secret generic shelly-config --from-file=prod=./config.json` and set these Helm values:
+
+  ```yaml
+  volumes:
+    - name: config
+      secret:
+        secretName: shelly-config
   ```

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -60,12 +61,19 @@ func (d ConfigDate) Before(e ConfigDate) bool {
 }
 
 type Config struct {
-	Timeframe   *Timeframe   `json:"timeframe"`
-	UserAgent   string       `json:"user_agent"`
-	Server      string       `json:"server"`
-	AuthKey     string       `json:"auth_key"`
-	Devices     []*Device    `json:"devices"`
-	GoogleSheet *GoogleSheet `json:"google_sheet"`
+	Timeframe     *Timeframe     `json:"timeframe"`
+	UserAgent     string         `json:"user_agent"`
+	Server        string         `json:"server"`
+	AuthKey       string         `json:"auth_key"`
+	HomeAssistant *HomeAssistant `json:"home_assistant"`
+	Devices       []*Device      `json:"devices"`
+	GoogleSheet   *GoogleSheet   `json:"google_sheet"`
+}
+
+// HomeAssistant configures how to connect to Home Assistant.
+type HomeAssistant struct {
+	URL   string `json:"url"`
+	Token string `json:"token"`
 }
 
 type Timeframe struct {
@@ -75,17 +83,64 @@ type Timeframe struct {
 }
 
 type Device struct {
-	ID          string       `json:"id"`
-	Name        string       `json:"name,omitempty"`
-	Type        string       `json:"type"`
-	IsDisabled  bool         `json:"disabled"`
-	GoogleSheet *GoogleSheet `json:"google_sheet"`
+	ID            string                 `json:"id"`
+	Name          string                 `json:"name,omitempty"`
+	Type          string                 `json:"type"`
+	IsDisabled    bool                   `json:"disabled"`
+	HomeAssistant *HomeAssistantEntities `json:"home_assistant"`
+	GoogleSheet   *GoogleSheet           `json:"google_sheet"`
+}
+
+// HomeAssistantEntities lists the energy entities of a device, one per phase. If set,
+// the device is read from Home Assistant instead of the Shelly cloud.
+type HomeAssistantEntities struct {
+	Consumption []string `json:"consumption"`
+	Returned    []string `json:"returned"`
 }
 
 type GoogleSheet struct {
 	SvcAcctKey    string `json:"service_account_key"`
 	SheetID       string `json:"sheet_id"`
 	SpreadsheetID string `json:"spreadsheet_id"`
+}
+
+func validateHomeAssistant(cfg *HomeAssistant) error {
+	if cfg == nil {
+		return errors.New("home_assistant must be set when a device is read from Home Assistant")
+	}
+	u, err := url.Parse(cfg.URL)
+	if err != nil {
+		return fmt.Errorf("invalid Home Assistant url: %w", err)
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return errors.New("Home Assistant url needs to be an http or https URL")
+	}
+	if cfg.Token == "" {
+		return errors.New("Home Assistant token needs to be set")
+	}
+	return nil
+}
+
+func validateEntities(entities *HomeAssistantEntities, phases int) error {
+	if len(entities.Consumption) != phases {
+		return fmt.Errorf("expected %d consumption entities but got %d", phases, len(entities.Consumption))
+	}
+	if len(entities.Returned) != 0 && len(entities.Returned) != phases {
+		return fmt.Errorf("expected none or %d returned entities but got %d", phases, len(entities.Returned))
+	}
+	seen := map[string]bool{}
+	for _, list := range [][]string{entities.Consumption, entities.Returned} {
+		for _, entity := range list {
+			if entity == "" {
+				return errors.New("entities cannot be empty")
+			}
+			if seen[entity] {
+				return fmt.Errorf("entity %q is used more than once", entity)
+			}
+			seen[entity] = true
+		}
+	}
+	return nil
 }
 
 func Validate(config *Config) error {
@@ -117,12 +172,23 @@ func Validate(config *Config) error {
 	if len(config.Devices) == 0 {
 		return errors.New("at least one device needs to be set")
 	}
+	usesCloud, usesHomeAssistant := false, false
 	for i, dev := range config.Devices {
 		if dev.ID == "" {
 			return fmt.Errorf("device ID needs to be set for device %d", i)
 		}
-		if _, ok := SupportedDeviceTypes[strings.ToLower(dev.Type)]; !ok {
+		devType, ok := SupportedDeviceTypes[strings.ToLower(dev.Type)]
+		if !ok {
 			return fmt.Errorf("device type %q is not supported", dev.Type)
+		}
+		if dev.HomeAssistant != nil {
+			if err := validateEntities(dev.HomeAssistant, devType.Phases); err != nil {
+				return fmt.Errorf("invalid home_assistant config for device %d: %w", i, err)
+			}
+		}
+		if !dev.IsDisabled {
+			usesCloud = usesCloud || dev.HomeAssistant == nil
+			usesHomeAssistant = usesHomeAssistant || dev.HomeAssistant != nil
 		}
 		if dev.GoogleSheet != nil {
 			if dev.GoogleSheet.SheetID == "" && config.GoogleSheet != nil {
@@ -147,11 +213,18 @@ func Validate(config *Config) error {
 	}
 
 	// Auth
-	if config.Server == "" {
-		return errors.New("server needs to be set")
+	if usesCloud {
+		if config.Server == "" {
+			return errors.New("server needs to be set")
+		}
+		if config.AuthKey == "" {
+			return errors.New("auth key needs to be set")
+		}
 	}
-	if config.AuthKey == "" {
-		return errors.New("auth key needs to be set")
+	if usesHomeAssistant {
+		if err := validateHomeAssistant(config.HomeAssistant); err != nil {
+			return err
+		}
 	}
 
 	return nil

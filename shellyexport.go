@@ -15,6 +15,7 @@ import (
 
 	"github.com/finfinack/shellyExport/pkg/config"
 	"github.com/finfinack/shellyExport/pkg/export"
+	"github.com/finfinack/shellyExport/pkg/homeassistant"
 	"github.com/finfinack/shellyExport/pkg/shelly"
 )
 
@@ -94,7 +95,11 @@ func pullStatisticsForTimeframe(cfg *config.Config, dev *config.Device, from, to
 	}
 }
 
-func pullStatistics(cfg *config.Config, dev *config.Device) (*shelly.PowerConsumptionStatistics, error) {
+func pullStatistics(ctx context.Context, cfg *config.Config, dev *config.Device) (*shelly.PowerConsumptionStatistics, error) {
+	if dev.HomeAssistant != nil {
+		return homeassistant.PullStatistics(ctx, cfg.HomeAssistant, dev, time.Time(cfg.Timeframe.From), time.Time(cfg.Timeframe.To))
+	}
+
 	var stats *shelly.PowerConsumptionStatistics
 
 	from := time.Time(cfg.Timeframe.From)
@@ -150,7 +155,7 @@ func run(ctx context.Context, cfg *config.Config, outpfx string) error {
 			continue
 		}
 
-		stats, err := pullStatistics(cfg, dev)
+		stats, err := pullStatistics(ctx, cfg, dev)
 		if err != nil {
 			return fmt.Errorf("unable to pull statistics: %s", err)
 		}

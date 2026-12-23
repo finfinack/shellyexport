@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -57,7 +58,8 @@ func pullStatisticsForTimeframe(cfg *config.Config, dev *config.Device, from, to
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("unable to fetch data: %s\n", err)
+		// Unwrap the *url.Error because it includes the URL and with that the auth key.
+		return nil, fmt.Errorf("unable to fetch data: %w", errors.Unwrap(err))
 	}
 	if http.StatusOK != resp.StatusCode {
 		b, _ := io.ReadAll(resp.Body)
@@ -145,47 +147,61 @@ func pullStatistics(ctx context.Context, cfg *config.Config, dev *config.Device)
 		to = time.Time(from).AddDate(0, 1, 0)
 	}
 
+	if (stats.Stats1p != nil && len(stats.Stats1p.History) == 0) || (stats.Stats3p != nil && len(stats.Stats3p.Sum) == 0) {
+		return nil, errors.New("no data in the selected timeframe")
+	}
+
 	return stats, nil
 }
 
+// run exports all enabled devices. A failing device does not prevent the others from being exported.
 func run(ctx context.Context, cfg *config.Config, outpfx string) error {
+	var errs []error
 	for _, dev := range cfg.Devices {
 		if dev.IsDisabled {
 			log.Printf("skipping device %s (ID %s) because it is disabled\n", dev.Name, dev.ID)
 			continue
 		}
 
-		stats, err := pullStatistics(ctx, cfg, dev)
+		if err := exportDevice(ctx, cfg, dev, outpfx); err != nil {
+			errs = append(errs, fmt.Errorf("device %q (ID %s): %w", dev.Name, dev.ID, err))
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+func exportDevice(ctx context.Context, cfg *config.Config, dev *config.Device, outpfx string) error {
+	stats, err := pullStatistics(ctx, cfg, dev)
+	if err != nil {
+		return fmt.Errorf("unable to pull statistics: %w", err)
+	}
+
+	var out io.Writer
+	if dev.GoogleSheet == nil {
+		out = os.Stdout
+	}
+	if outpfx != "" {
+		name := dev.Name
+		if name == "" {
+			name = dev.ID
+		}
+		name = strings.ReplaceAll(strings.ToLower(name), " ", "_")
+		outfile := fmt.Sprintf("%s-dev-%s.csv", outpfx, name)
+		out, err = os.Create(outfile)
 		if err != nil {
-			return fmt.Errorf("unable to pull statistics: %s", err)
+			return fmt.Errorf("unable to open file %q for writing: %s", outfile, err)
+		} else {
+			log.Printf("writing output for device %q (ID %q) to %q\n", dev.Name, dev.ID, outfile)
 		}
+	}
+	if out != nil {
+		export.ToCSV(stats, out)
+	}
 
-		var out io.Writer
-		if dev.GoogleSheet == nil {
-			out = os.Stdout
-		}
-		if outpfx != "" {
-			name := dev.Name
-			if name == "" {
-				name = dev.ID
-			}
-			name = strings.ReplaceAll(strings.ToLower(name), " ", "_")
-			outfile := fmt.Sprintf("%s-dev-%s.csv", outpfx, name)
-			out, err = os.Create(outfile)
-			if err != nil {
-				return fmt.Errorf("unable to open file %q for writing: %s", outfile, err)
-			} else {
-				log.Printf("writing output for device %q (ID %q) to %q\n", dev.Name, dev.ID, outfile)
-			}
-		}
-		if out != nil {
-			export.ToCSV(stats, out)
-		}
-
-		if dev.GoogleSheet != nil {
-			if err := export.ToGoogleSheet(ctx, stats, dev.GoogleSheet); err != nil {
-				return fmt.Errorf("unable to export to sheet: %s", err)
-			}
+	if dev.GoogleSheet != nil {
+		if err := export.ToGoogleSheet(ctx, stats, dev.GoogleSheet); err != nil {
+			return fmt.Errorf("unable to export to sheet: %s", err)
 		}
 	}
 

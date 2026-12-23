@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/finfinack/shellyExport/pkg/config"
-	"github.com/finfinack/shellyExport/pkg/shelly"
+	"github.com/finfinack/shellyexport/pkg/config"
+	"github.com/finfinack/shellyexport/pkg/shelly"
 	"golang.org/x/net/websocket"
 )
 

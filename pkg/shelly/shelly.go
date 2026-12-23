@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/finfinack/shellyExport/pkg/config"
+	"github.com/finfinack/shellyexport/pkg/config"
 )
 
 const (

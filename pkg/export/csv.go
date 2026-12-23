@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/finfinack/shellyExport/pkg/shelly"
+	"github.com/finfinack/shellyexport/pkg/shelly"
 )
 
 func ToCSV(stats *shelly.PowerConsumptionStatistics, w io.Writer) error {

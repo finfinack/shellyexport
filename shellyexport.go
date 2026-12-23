@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/finfinack/shellyExport/pkg/config"
-	"github.com/finfinack/shellyExport/pkg/export"
-	"github.com/finfinack/shellyExport/pkg/homeassistant"
-	"github.com/finfinack/shellyExport/pkg/shelly"
+	"github.com/finfinack/shellyexport/pkg/config"
+	"github.com/finfinack/shellyexport/pkg/export"
+	"github.com/finfinack/shellyexport/pkg/homeassistant"
+	"github.com/finfinack/shellyexport/pkg/shelly"
 )
 
 var (

@@ -1,4 +1,4 @@
-module github.com/finfinack/shellyExport
+module github.com/finfinack/shellyexport
 
 go 1.27.5
 

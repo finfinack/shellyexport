@@ -47,6 +47,7 @@ func combineEntries(entryA, entryB *Entry) *Entry {
 	}
 
 	return &Entry{
+		IsMissing:   entryA.IsMissing && entryB.IsMissing,
 		DateTime:    entryA.DateTime,
 		Consumption: entryA.Consumption + entryB.Consumption,
 		Channel:     channel,

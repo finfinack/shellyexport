@@ -35,7 +35,8 @@ type dailyEnergy map[string]map[string]float64
 // PullStatistics fetches the daily statistics for all days in [from, to).
 //
 // Days before the first one with complete data are omitted so that they do not replace
-// data exported earlier from another source. Later days without data are marked as missing.
+// data exported earlier from another source. That first day is marked as missing because it
+// is most likely partial, and so are later days without data.
 func PullStatistics(ctx context.Context, cfg *config.HomeAssistant, dev *config.Device, from, to time.Time) (*shelly.PowerConsumptionStatistics, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
@@ -68,7 +69,8 @@ func PullStatistics(ctx context.Context, cfg *config.HomeAssistant, dev *config.
 	statistics := map[string][]*statisticsRow{}
 	if err := c.call("recorder/statistics_during_period", map[string]any{
 		// Without an offset, times are in the time zone of Home Assistant.
-		"start_time": from.Format(time.DateTime),
+		// The day before is only used to tell whether the first day is complete.
+		"start_time": from.AddDate(0, 0, -1).Format(time.DateTime),
 		// The day which contains the end time is included in full.
 		"end_time":      to.AddDate(0, 0, -1).Format(time.DateTime),
 		"statistic_ids": entities,
@@ -112,8 +114,9 @@ func toStatistics(dev *config.Device, energy dailyEnergy, numEntities int, from,
 		if isMissing && len(sum) == 0 {
 			continue
 		}
-		if len(sum) == 0 && date.After(from) {
-			log.Printf("no complete Home Assistant data for device %q before %s (this first day may be partial)\n", dev.Name, date.Format(time.DateOnly))
+		if len(sum) == 0 && len(energy[date.AddDate(0, 0, -1).Format(time.DateOnly)]) < numEntities {
+			log.Printf("no complete Home Assistant data for device %q before %s (marking this first day as missing because it may be partial)\n", dev.Name, date.Format(time.DateOnly))
+			isMissing = true
 		}
 
 		total := &shelly.Entry{DateTime: shelly.ShellyTime(date), IsMissing: isMissing}

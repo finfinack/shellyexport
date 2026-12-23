@@ -30,6 +30,8 @@ const (
 	minInterval = 5 * 24 * time.Hour // 5 days
 )
 
+var shellyClient = &http.Client{Timeout: time.Minute}
+
 func pullStatisticsForTimeframe(cfg *config.Config, dev *config.Device, from, to time.Time) (*shelly.PowerConsumptionStatistics, error) {
 	url, err := url.Parse(cfg.Server)
 	if err != nil {
@@ -56,11 +58,12 @@ func pullStatisticsForTimeframe(cfg *config.Config, dev *config.Device, from, to
 		req.Header.Add("User-Agent", cfg.UserAgent)
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := shellyClient.Do(req)
 	if err != nil {
 		// Unwrap the *url.Error because it includes the URL and with that the auth key.
 		return nil, fmt.Errorf("unable to fetch data: %w", errors.Unwrap(err))
 	}
+	defer resp.Body.Close()
 	if http.StatusOK != resp.StatusCode {
 		b, _ := io.ReadAll(resp.Body)
 		return nil, fmt.Errorf("unable to fetch data (response code %d): %s", resp.StatusCode, b)

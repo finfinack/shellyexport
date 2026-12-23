@@ -78,7 +78,9 @@ Devices with a `home_assistant` section are read from the [long-term statistics]
 
   For single-phase devices which measure both directions (e.g. PM Mini Gen3), the "Energy" entity counts consumed and returned energy together. Use "Energy consumed" and "Energy returned" instead, which may have to be enabled in Home Assistant first.
 
-* Days before the first one with data in Home Assistant are not exported. That first day may be partial, so when switching an existing sheet over, use a `timeframe` which starts after it.
+* Days before the first one with data in Home Assistant are not exported. That first day is marked as missing (`is_missing`) because it is most likely partial.
+
+* To switch an existing sheet over from the Shelly cloud, the `timeframe` can stay as it is because existing rows are kept for days which Home Assistant does not have (complete) data for. To not end up with a gap, run the last export from the Shelly cloud at least one day after Home Assistant started recording the entities.
 
 **Google Spreadsheet**
 
@@ -89,6 +91,8 @@ Devices with a `home_assistant` section are read from the [long-term statistics]
   E.g. for https://docs.google.com/spreadsheets/d/1p-lTV5WPMKVi8VZ_GfGrRTwsfRjHyD6vUVSzpR7RRhA/edit?gid=0#gid=0, `1p-lTV5WPMKVi8VZ_GfGrRTwsfRjHyD6vUVSzpR7RRhA1` is the ID.
 
 * `sheet_id`: The ID of the sheet inside the Google Sheet, i.e. which tab to write to. The tab name should suffice.
+
+Rows are matched by date: a day which is already in the sheet is updated, unless the new data is marked as missing. Days which are in the sheet but not in the new data are kept.
 
 Note: Google Sheet configs can be made globally or locally for each device. At least the sheet ID has to be specific to a device though.
 
